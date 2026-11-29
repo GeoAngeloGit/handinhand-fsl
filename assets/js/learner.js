@@ -73,7 +73,7 @@ function isEnrolledInClass(classId) {
     (e) =>
       Number(e.class_id) === Number(classId) &&
       Number(e.learner_id) === Number(learner.learner_id) &&
-      ['enrolled', 'completed'].includes(String(e.status || '').toLowerCase())
+      String(e.status || '').toLowerCase() === 'enrolled'
   );
 }
 
@@ -1030,8 +1030,12 @@ function openClassDetailsModal(classId) {
   const cls = getClassById(classId);
   if (!cls) return;
 
+  const learner = getActiveLearner();
   const enrolledRecord = learnerState.enrollments.find(
-    (e) => Number(e.class_id) === Number(classId)
+    (e) =>
+      Number(e.class_id) === Number(classId) &&
+      (!learner || Number(e.learner_id) === Number(learner.learner_id)) &&
+      ['enrolled', 'completed'].includes(String(e.status || '').toLowerCase())
   );
   const schedules = getSchedulesForClass(classId);
   const clsCode = formatCode('CLS', cls.class_id);

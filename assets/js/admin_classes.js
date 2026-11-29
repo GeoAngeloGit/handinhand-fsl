@@ -209,12 +209,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function postClassAction(payload) {
-        const res = await fetch('actions/admin_manage_class.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ csrf_token: csrfToken, ...payload })
-        });
-        return res.json();
+        try {
+            const res = await fetch('actions/admin_manage_class.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ csrf_token: csrfToken, ...payload })
+            });
+            const rawText = await res.text();
+            try {
+                return JSON.parse(rawText);
+            } catch (parseErr) {
+                console.error('Invalid JSON from admin_manage_class.php:', rawText);
+                alert('Server returned an unexpected response. Check the console or error log.');
+                return { ok: false, message: 'Invalid server response.' };
+            }
+        } catch (netErr) {
+            console.error('Network error in postClassAction:', netErr);
+            alert('Network error while communicating with the server.');
+            return { ok: false, message: 'Network error.' };
+        }
     }
 
     function renderManageModal(cls) {
@@ -324,6 +337,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Render Enrolled Learners
+        const lrnInfoCard = document.getElementById('mcLearnerInfoCard');
+        if (lrnInfoCard) lrnInfoCard.style.display = 'none';
+        document.getElementById('mcCloseLrnInfoBtn')?.addEventListener('click', () => {
+            if (lrnInfoCard) lrnInfoCard.style.display = 'none';
+        });
+
+        const enrolledIds = new Set((cls.enrolled_learners || []).map(l => String(l.learner_id)));
+        const enrollSel = document.getElementById('mcEnrollLearnerSelect');
+        const enrollBtn = document.getElementById('mcEnrollLearnerBtn');
+        const enrollNote = document.getElementById('mcEnrollHelperNote');
+        if (enrollSel) {
+            enrollSel.value = '';
+            Array.from(enrollSel.options).forEach(opt => {
+                if (!opt.value) return;
+                opt.hidden = enrolledIds.has(opt.value);
+                opt.disabled = enrolledIds.has(opt.value);
+            });
+            enrollSel.disabled = cls.status !== 'Open';
+        }
+        if (enrollBtn) enrollBtn.disabled = cls.status !== 'Open';
+        if (enrollNote) enrollNote.style.display = cls.status !== 'Open' ? 'block' : 'none';
+
         if (mcLearnersList) {
             mcLearnersList.innerHTML = '';
             if (!cls.enrolled_learners || cls.enrolled_learners.length === 0) {
@@ -332,11 +367,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 cls.enrolled_learners.forEach(l => {
                     const row = document.createElement('div');
                     row.className = 'modal-field-row';
+                    row.style.cursor = 'pointer';
+                    row.title = 'Click to view learner basic information';
                     row.innerHTML = `
-                        <span class="modal-field-value" style="text-align:left;">${l.code} — ${l.full_name}</span>
+                        <span class="modal-field-value" style="text-align:left;">${l.code} — ${l.full_name} <small style="color:var(--text-muted);font-weight:500;">(Click for info)</small></span>
                         <button type="button" class="btn-delete-user" data-drop-lrn="${l.learner_id}" style="padding:4px 10px;">Remove</button>
                     `;
-                    row.querySelector('[data-drop-lrn]').addEventListener('click', async () => {
+                    row.addEventListener('click', (e) => {
+                        if (e.target.closest('[data-drop-lrn]')) return;
+                        if (!lrnInfoCard) return;
+                        document.getElementById('mcLrnInfoCode').textContent = l.code || '';
+                        document.getElementById('mcLrnInfoName').textContent = l.full_name || '';
+                        document.getElementById('mcLrnInfoComm').textContent = `${l.hearing_status || 'Unspecified'} • ${l.speech_status || 'Unspecified'}`;
+                        document.getElementById('mcLrnInfoLoc').textContent = l.location || 'Albay';
+                        document.getElementById('mcLrnInfoContact').textContent = `${l.contact_number || '—'} • ${l.email || '—'}`;
+                        document.getElementById('mcLrnInfoDate').textContent = l.enrollment_date || '—';
+                        lrnInfoCard.style.display = 'block';
+                    });
+                    row.querySelector('[data-drop-lrn]').addEventListener('click', async (e) => {
+                        e.stopPropagation();
                         const out = await postClassAction({
                             action: 'remove_learner',
                             class_id: cls.class_id,

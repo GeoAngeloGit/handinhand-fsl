@@ -173,7 +173,6 @@ if (isset($conn) && $conn instanceof mysqli) {
                     'location'         => $loc,
                     'contact'          => $r['contact_number'] ?: '—',
                     'email'            => $r['email'] ?? '—',
-                    'guardian'         => $r['guardian_name'] ?? ($r['emergency_contact'] ?? '—'),
                     'attendance'       => $latest_attendance,
                     'rating'           => $obs_rating,
                     'remarks'          => $teacher_remarks,
@@ -388,7 +387,6 @@ $inactive_lrn_cnt   = $total_learners_cnt - $active_lrn_cnt;
                             'location'         => $lrn['location'],
                             'contact'          => $lrn['contact'],
                             'email'            => $lrn['email'],
-                            'guardian'         => $lrn['guardian'],
                             'attendance'       => $lrn['attendance'],
                             'rating'           => $lrn['rating'],
                             'remarks'          => $lrn['remarks'],
@@ -483,10 +481,6 @@ $inactive_lrn_cnt   = $total_learners_cnt - $active_lrn_cnt;
                 <strong class="cls-row-val" id="lrnModalEmail"></strong>
             </div>
             <div class="cls-detail-row">
-                <span class="cls-row-label">Guardian / Household Contact</span>
-                <strong class="cls-row-val" id="lrnModalGuardian"></strong>
-            </div>
-            <div class="cls-detail-row">
                 <span class="cls-row-label">Latest Session Attendance</span>
                 <strong class="cls-row-val" id="lrnModalAttendance"></strong>
             </div>
@@ -508,7 +502,7 @@ $inactive_lrn_cnt   = $total_learners_cnt - $active_lrn_cnt;
 </div>
 
 <?php include __DIR__ . '/includes/logout_modal.php'; ?>
-<script src="assets/js/teacher.js?v=1"></script>
+<script src="assets/js/teacher.js?v=2"></script>
 
 <?php include __DIR__ . '/includes/teacher_profile_modal.php'; ?>
 

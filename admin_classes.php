@@ -164,14 +164,23 @@ if (isset($conn) && $conn instanceof mysqli) {
                 $t_stmt->close();
             }
 
-            // Fetch Enrolled Learners via vw_class_enrolled_rosters + class_enrollments status
+            // Fetch Enrolled Learners via vw_class_enrolled_rosters
             $enrolled_learners = [];
             $e_stmt = $conn->prepare("
-                SELECT ce.enrollment_id, ce.learner_id, ce.status, ce.enrollment_date,
-                       r.full_name, r.hearing_status
-                FROM class_enrollments ce
-                JOIN vw_class_enrolled_rosters r ON r.class_id = ce.class_id AND r.learner_id = ce.learner_id
-                WHERE ce.class_id = ? AND ce.status = 'enrolled'
+                SELECT ce.enrollment_id,
+                       r.learner_id,
+                       r.full_name,
+                       r.hearing_status,
+                       r.speech_status,
+                       r.contact_number,
+                       r.email,
+                       r.barangay_name,
+                       r.municipality_name,
+                       DATE_FORMAT(r.enrollment_date, '%b %e, %Y') AS enrollment_date,
+                       r.enrollment_status
+                FROM vw_class_enrolled_rosters r
+                JOIN class_enrollments ce ON ce.class_id = r.class_id AND ce.learner_id = r.learner_id
+                WHERE r.class_id = ? AND r.enrollment_status = 'enrolled'
                 ORDER BY r.full_name ASC
             ");
             if ($e_stmt) {
@@ -179,13 +188,21 @@ if (isset($conn) && $conn instanceof mysqli) {
                 $e_stmt->execute();
                 $e_res = $e_stmt->get_result();
                 while ($er = $e_res->fetch_assoc()) {
+                    $brgy = trim((string)($er['barangay_name'] ?? ''));
+                    $muni = trim((string)($er['municipality_name'] ?? ''));
+                    $loc  = trim($brgy . ($brgy !== '' && $muni !== '' ? ', ' : '') . $muni) ?: 'Albay';
                     $enrolled_learners[] = [
-                        'enrollment_id'  => (int)$er['enrollment_id'],
-                        'learner_id'     => (int)$er['learner_id'],
-                        'code'           => sprintf('LRN-%05d', (int)$er['learner_id']),
-                        'full_name'      => $er['full_name'],
-                        'hearing_status' => $er['hearing_status'] ?? 'Unspecified',
-                        'status'         => ucfirst(strtolower((string)($er['status'] ?? 'enrolled')))
+                        'enrollment_id'   => (int)$er['enrollment_id'],
+                        'learner_id'      => (int)$er['learner_id'],
+                        'code'            => sprintf('LRN-%05d', (int)$er['learner_id']),
+                        'full_name'       => $er['full_name'],
+                        'hearing_status'  => $er['hearing_status'] ?? 'Unspecified',
+                        'speech_status'   => $er['speech_status'] ?? 'Unspecified',
+                        'contact_number'  => $er['contact_number'] ?? '—',
+                        'email'           => $er['email'] ?? '—',
+                        'location'        => $loc,
+                        'enrollment_date' => $er['enrollment_date'] ?? '—',
+                        'status'          => ucfirst(strtolower((string)($er['enrollment_status'] ?? 'enrolled')))
                     ];
                 }
                 $e_stmt->close();
@@ -826,8 +843,37 @@ foreach ($classes_list as $cl) {
             </div>
 
             <div>
-                <span class="menu-label" style="color: var(--text-muted); padding: 0; margin-bottom: 6px;">ENROLLED LEARNERS</span>
+                <span class="menu-label" style="color: var(--text-muted); padding: 0; margin-bottom: 6px;">ENROLLED LEARNERS (CLICK A LEARNER TO VIEW INFO)</span>
                 <div class="modal-fields-stack" id="mcLearnersList" style="max-height: 150px; overflow-y: auto; padding-bottom: 8px; margin-bottom: 8px;"></div>
+
+                <div id="mcLearnerInfoCard" class="roster-subcard" style="display: none; margin-bottom: 10px; padding: 12px 14px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <div>
+                            <span class="portal-eyebrow" id="mcLrnInfoCode" style="margin-bottom: 2px;">LRN-00001</span>
+                            <strong id="mcLrnInfoName" style="font-size: 0.9rem; color: var(--maroon-deep);">Learner Name</strong>
+                        </div>
+                        <button type="button" id="mcCloseLrnInfoBtn" class="modal-close-circle" aria-label="Close learner info">&times;</button>
+                    </div>
+                    <div class="modal-fields-stack" style="padding-bottom: 0; margin-bottom: 0; border-bottom: none;">
+                        <div class="modal-field-row">
+                            <span class="modal-field-label">Communication Profile</span>
+                            <span class="modal-field-value" id="mcLrnInfoComm">—</span>
+                        </div>
+                        <div class="modal-field-row">
+                            <span class="modal-field-label">Location</span>
+                            <span class="modal-field-value" id="mcLrnInfoLoc">—</span>
+                        </div>
+                        <div class="modal-field-row">
+                            <span class="modal-field-label">Contact &amp; Email</span>
+                            <span class="modal-field-value" id="mcLrnInfoContact">—</span>
+                        </div>
+                        <div class="modal-field-row">
+                            <span class="modal-field-label">Enrolled Date</span>
+                            <span class="modal-field-value" id="mcLrnInfoDate">—</span>
+                        </div>
+                    </div>
+                </div>
+
                 <div style="display: flex; gap: 8px;">
                     <select id="mcEnrollLearnerSelect" class="modal-field-input" style="flex: 1; text-align: left;">
                         <option value="">Select learner to enroll...</option>
@@ -839,6 +885,9 @@ foreach ($classes_list as $cl) {
                     </select>
                     <button type="button" class="btn-modal-edit" id="mcEnrollLearnerBtn">+ Enroll Learner</button>
                 </div>
+                <p id="mcEnrollHelperNote" class="roster-helper-note" style="display: none; margin-top: 6px; color: #8e1b2d;">
+                    Class status must be <strong>Open</strong> to enroll new learners.
+                </p>
             </div>
         </div>
 
@@ -846,6 +895,6 @@ foreach ($classes_list as $cl) {
 </div>
 
 <?php include __DIR__ . '/includes/logout_modal.php'; ?>
-<script src="assets/js/admin_classes.js?v=4"></script>
+<script src="assets/js/admin_classes.js?v=5"></script>
 </body>
 </html>

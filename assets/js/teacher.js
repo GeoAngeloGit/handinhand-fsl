@@ -316,7 +316,6 @@ document.addEventListener('DOMContentLoaded', () => {
             setTxt('lrnModalLoc', data.location);
             setTxt('lrnModalContact', data.contact);
             setTxt('lrnModalEmail', data.email);
-            setTxt('lrnModalGuardian', data.guardian);
             setTxt('lrnModalAttendance', data.attendance);
             setTxt('lrnModalRating', data.rating);
             setTxt('lrnModalRemarks', data.remarks);
