@@ -203,6 +203,174 @@ if (isset($conn) && $conn instanceof mysqli) {
 }
 
 $total_reports = count($reports_list);
+
+// ==================== REPORT 2: CLASS FILL RATES & CAPACITY ====================
+$fill_rates_list = [];
+if (isset($conn) && $conn instanceof mysqli) {
+    try {
+        $sql_fill = "
+            SELECT c.class_id,
+                   c.class_title,
+                   c.current_enrolled,
+                   c.max_capacity,
+                   c.status,
+                   CONCAT(t.first_name, ' ', IFNULL(CONCAT(LEFT(t.middle_name, 1), '. '), ''), t.last_name) AS lead_instructor
+            FROM class c
+            LEFT JOIN class_teacher ct ON ct.class_id = c.class_id AND ct.assigned_role = 'Lead Instructor'
+            LEFT JOIN teachers t ON t.teacher_id = ct.teacher_id
+            ORDER BY c.class_id ASC
+        ";
+        if ($res = $conn->query($sql_fill)) {
+            while ($r = $res->fetch_assoc()) {
+                $enrolled = (int)($r['current_enrolled'] ?? 0);
+                $cap      = max(0, (int)($r['max_capacity'] ?? 0));
+                $avail    = max(0, $cap - $enrolled);
+                $pct      = $cap > 0 ? round(($enrolled / $cap) * 100, 1) : 0.0;
+                $fill_rates_list[] = [
+                    'code'      => sprintf('CLS-%04d', (int)$r['class_id']),
+                    'title'     => (string)$r['class_title'],
+                    'lead'      => trim((string)($r['lead_instructor'] ?? '')) ?: 'Unassigned',
+                    'enrolled'  => $enrolled,
+                    'capacity'  => $cap,
+                    'available' => $avail,
+                    'fill_pct'  => $pct,
+                    'status'    => (string)($r['status'] ?? 'Open'),
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        error_log("Fill rates report error: " . $e->getMessage());
+    }
+}
+
+// ==================== REPORT 3: TEACHER ASSIGNED SCHEDULES ====================
+$teacher_schedules_list = [];
+if (isset($conn) && $conn instanceof mysqli) {
+    try {
+        $sql_ts = "
+            SELECT teacher_id, teacher_name, assigned_role, class_id, class_title,
+                   schedule_id, session_date, start_time, end_time, venue, session_status
+            FROM vw_teacher_assigned_schedules
+            ORDER BY session_date ASC, start_time ASC
+        ";
+        if ($res = $conn->query($sql_ts)) {
+            while ($r = $res->fetch_assoc()) {
+                $st = !empty($r['start_time']) ? date('g:i A', strtotime((string)$r['start_time'])) : '—';
+                $et = !empty($r['end_time']) ? date('g:i A', strtotime((string)$r['end_time'])) : '—';
+                $teacher_schedules_list[] = [
+                    'sched_code'     => sprintf('SCH-%03d', (int)$r['schedule_id']),
+                    'teacher_name'   => (string)$r['teacher_name'],
+                    'teacher_code'   => sprintf('TCH-%05d', (int)$r['teacher_id']),
+                    'assigned_role'  => (string)$r['assigned_role'],
+                    'class_title'    => (string)$r['class_title'],
+                    'session_date'   => (string)$r['session_date'],
+                    'time_range'     => "{$st} – {$et}",
+                    'venue'          => trim((string)($r['venue'] ?? '')) ?: 'TBA Venue',
+                    'session_status' => ucfirst(strtolower((string)($r['session_status'] ?? 'scheduled'))),
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        error_log("Teacher schedules report error: " . $e->getMessage());
+    }
+}
+
+// ==================== REPORT 4: REGISTERED PARTICIPANTS ROSTER ====================
+$enrolled_learners_list = [];
+if (isset($conn) && $conn instanceof mysqli) {
+    try {
+        $sql_el = "
+            SELECT r.learner_id,
+                   r.full_name,
+                   r.hearing_status,
+                   r.speech_status,
+                   r.barangay_name,
+                   r.municipality_name,
+                   r.class_id,
+                   c.class_title,
+                   DATE_FORMAT(ce.enrollment_date, '%Y-%m-%d') AS enrollment_date
+            FROM class_enrollments ce
+            JOIN vw_class_enrolled_rosters r
+              ON r.class_id = ce.class_id AND r.learner_id = ce.learner_id
+            JOIN class c ON c.class_id = ce.class_id
+            WHERE ce.status = 'enrolled'
+            ORDER BY c.class_title ASC, r.full_name ASC
+        ";
+        if ($res = $conn->query($sql_el)) {
+            while ($r = $res->fetch_assoc()) {
+                $brgy = trim((string)($r['barangay_name'] ?? ''));
+                $muni = trim((string)($r['municipality_name'] ?? ''));
+                $loc  = trim($brgy . ($brgy !== '' && $muni !== '' ? ', ' : '') . $muni) ?: 'Albay';
+                $enrolled_learners_list[] = [
+                    'learner_code'    => sprintf('LRN-%05d', (int)$r['learner_id']),
+                    'full_name'       => (string)$r['full_name'],
+                    'hearing_status'  => (string)$r['hearing_status'],
+                    'speech_status'   => (string)$r['speech_status'],
+                    'location'        => $loc,
+                    'class_label'     => sprintf('CLS-%04d', (int)$r['class_id']) . ' • ' . (string)$r['class_title'],
+                    'enrollment_date' => (string)($r['enrollment_date'] ?? '—'),
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        error_log("Enrolled learners report error: " . $e->getMessage());
+    }
+}
+
+// ==================== REPORT 5: ATTENDANCE & PERFORMANCE SUMMARY ====================
+$attendance_summary_list = [];
+if (isset($conn) && $conn instanceof mysqli) {
+    try {
+        $sql_att = "
+            SELECT s.report_id,
+                   s.schedule_id,
+                   s.class_title,
+                   s.session_date,
+                   s.total_recorded,
+                   s.present_count,
+                   s.late_count,
+                   s.absent_count,
+                   s.excused_count,
+                   pcr.status AS report_status,
+                   COALESCE(sa_agg.satisfactory_cnt, 0) AS satisfactory_cnt,
+                   COALESCE(sa_agg.rated_cnt, 0) AS rated_cnt
+            FROM vw_session_attendance_summary s
+            JOIN post_class_report pcr ON pcr.report_id = s.report_id
+            LEFT JOIN (
+                SELECT report_id,
+                       SUM(CASE WHEN session_rating = 'Satisfactory' THEN 1 ELSE 0 END) AS satisfactory_cnt,
+                       SUM(CASE WHEN session_rating IS NOT NULL THEN 1 ELSE 0 END) AS rated_cnt
+                FROM session_attendance
+                GROUP BY report_id
+            ) sa_agg ON sa_agg.report_id = s.report_id
+            ORDER BY s.session_date DESC, s.report_id DESC
+        ";
+        if ($res = $conn->query($sql_att)) {
+            while ($r = $res->fetch_assoc()) {
+                $total_rec = (int)($r['total_recorded'] ?? 0);
+                $pres      = (int)($r['present_count'] ?? 0);
+                $late      = (int)($r['late_count'] ?? 0);
+                $abs       = (int)($r['absent_count'] ?? 0);
+                $exc       = (int)($r['excused_count'] ?? 0);
+                $rate      = $total_rec > 0 ? round((($pres + $late) / $total_rec) * 100, 1) : 0.0;
+                $attendance_summary_list[] = [
+                    'report_code'      => sprintf('RPT-%05d', (int)$r['report_id']),
+                    'sched_code'       => sprintf('SCH-%03d', (int)$r['schedule_id']),
+                    'class_title'      => (string)$r['class_title'],
+                    'session_date'     => (string)$r['session_date'],
+                    'present_late'     => "{$pres} Present, {$late} Late",
+                    'absent_excused'   => "{$abs} Absent" . ($exc > 0 ? ", {$exc} Excused" : '') . " / {$total_rec} Total",
+                    'attendance_rate'  => $rate,
+                    'satisfactory_cnt' => (int)$r['satisfactory_cnt'],
+                    'rated_cnt'        => (int)$r['rated_cnt'],
+                    'report_status'    => (string)($r['report_status'] ?? 'Pending'),
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        error_log("Attendance summary report error: " . $e->getMessage());
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -216,7 +384,7 @@ $total_reports = count($reports_list);
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="assets/css/admin.css?v=10">
+    <link rel="stylesheet" href="assets/css/admin.css?v=12">
 </head>
 <body>
 
@@ -343,13 +511,38 @@ $total_reports = count($reports_list);
             </article>
         </section>
 
-        <!-- Submissions & Attendance Logs Control Card -->
+        <!-- Submissions & Operational Reports Control Card -->
         <section class="dir-control-card" style="padding: 18px 20px;">
+            <div class="dir-tabs-bar" style="margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--border-soft);">
+                <div class="dir-segmented-tabs" role="tablist" aria-label="Provincial Report Types" style="flex-wrap: wrap;">
+                    <button type="button" class="dir-tab-btn active" data-rpt-tab="post-class" role="tab" aria-selected="true">
+                        <span>Post-Class Reports</span>
+                        <span class="tab-count-badge"><?php echo count($reports_list); ?></span>
+                    </button>
+                    <button type="button" class="dir-tab-btn" data-rpt-tab="fill-rates" role="tab" aria-selected="false">
+                        <span>Class Fill Rates</span>
+                        <span class="tab-count-badge"><?php echo count($fill_rates_list); ?></span>
+                    </button>
+                    <button type="button" class="dir-tab-btn" data-rpt-tab="teacher-schedules" role="tab" aria-selected="false">
+                        <span>Teacher Schedules</span>
+                        <span class="tab-count-badge"><?php echo count($teacher_schedules_list); ?></span>
+                    </button>
+                    <button type="button" class="dir-tab-btn" data-rpt-tab="enrolled-learners" role="tab" aria-selected="false">
+                        <span>Registered Learners</span>
+                        <span class="tab-count-badge"><?php echo count($enrolled_learners_list); ?></span>
+                    </button>
+                    <button type="button" class="dir-tab-btn" data-rpt-tab="attendance-summary" role="tab" aria-selected="false">
+                        <span>Attendance Summary</span>
+                        <span class="tab-count-badge"><?php echo count($attendance_summary_list); ?></span>
+                    </button>
+                </div>
+            </div>
+
             <div class="prov-rpt-header-row">
                 <div>
-                    <span class="portal-eyebrow" style="margin-bottom: 3px;">SUBMISSIONS &amp; ATTENDANCE LOGS</span>
-                    <h2 class="prov-rpt-subhead">Teacher Post-Class Reports</h2>
-                    <p class="prov-rpt-subdesc">Inspect all teacher-submitted post-class reports, session photos, summary notes, and learner attendance &amp; grades.</p>
+                    <span class="portal-eyebrow" id="provControlEyebrow" style="margin-bottom: 3px;">SUBMISSIONS &amp; ATTENDANCE LOGS</span>
+                    <h2 class="prov-rpt-subhead" id="provControlTitle">Teacher Post-Class Reports</h2>
+                    <p class="prov-rpt-subdesc" id="provControlDesc">Inspect all teacher-submitted post-class reports, session photos, summary notes, and learner attendance &amp; grades.</p>
                 </div>
 
                 <button type="button" class="btn-new-admin" id="exportProvincialCsvBtn">
@@ -362,7 +555,7 @@ $total_reports = count($reports_list);
                 </button>
             </div>
 
-            <div class="prov-rpt-filter-grid">
+            <div class="prov-rpt-filter-grid" id="provFilterGrid">
                 <div class="dir-search-box" style="width: 100%;">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="11" cy="11" r="8"></circle>
@@ -450,8 +643,220 @@ $total_reports = count($reports_list);
             <?php endif; ?>
         </section>
 
+        <!-- ==================== TAB 2: CLASS FILL RATES & CAPACITY ==================== -->
+        <section class="rpt-table-scroll" id="rptPane-fill-rates" style="display: none;">
+            <div class="dir-table-header rpt-grid-fill-rates">
+                <span class="col-head-active">CLASS ID</span>
+                <span>CLASS TITLE</span>
+                <span>LEAD INSTRUCTOR</span>
+                <span>ENROLLED / CAPACITY</span>
+                <span>AVAILABLE</span>
+                <span>FILL RATE</span>
+                <span class="align-right">STATUS</span>
+            </div>
+            <div class="dir-rows-stack">
+                <?php if (empty($fill_rates_list)): ?>
+                    <div class="empty-filter-state">No classes found in the database.</div>
+                <?php else: ?>
+                    <?php foreach ($fill_rates_list as $fr): ?>
+                        <?php
+                            $is_open = in_array($fr['status'], ['Open', 'Ongoing'], true);
+                            $csv_row = htmlspecialchars(json_encode([
+                                $fr['code'],
+                                $fr['title'],
+                                $fr['lead'],
+                                "{$fr['enrolled']} / {$fr['capacity']}",
+                                "{$fr['available']} slots",
+                                "{$fr['fill_pct']}%",
+                                $fr['status'],
+                            ]), ENT_QUOTES, 'UTF-8');
+                        ?>
+                        <article class="dir-row-card rpt-grid-fill-rates <?php echo $is_open ? 'accent-green' : 'accent-muted'; ?>"
+                                 style="cursor: default;"
+                                 data-search="<?php echo htmlspecialchars(strtolower($fr['code'] . ' ' . $fr['title'] . ' ' . $fr['lead'] . ' ' . $fr['status'])); ?>"
+                                 data-csv="<?php echo $csv_row; ?>">
+                            <div><span class="dir-id-pill pill-adm"><?php echo htmlspecialchars($fr['code']); ?></span></div>
+                            <div class="dir-fullname"><?php echo htmlspecialchars($fr['title']); ?></div>
+                            <div class="dir-spec-text"><?php echo htmlspecialchars($fr['lead']); ?></div>
+                            <div class="dir-muted-text"><strong><?php echo $fr['enrolled']; ?></strong> / <?php echo $fr['capacity']; ?></div>
+                            <div><span class="dir-class-pill pill-lrn"><?php echo $fr['available']; ?> left</span></div>
+                            <div class="rpt-progress-wrap">
+                                <span class="rpt-progress-label"><?php echo number_format($fr['fill_pct'], 1); ?>%</span>
+                                <div class="rpt-progress-bar">
+                                    <div class="rpt-progress-fill <?php echo $fr['fill_pct'] >= 75 ? 'fill-high' : ''; ?>"
+                                         style="width: <?php echo min(100, max(0, $fr['fill_pct'])); ?>%;"></div>
+                                </div>
+                            </div>
+                            <div class="align-right">
+                                <span class="dir-status-badge <?php echo $is_open ? 'status-active' : 'status-inactive'; ?>">
+                                    &bull; <?php echo htmlspecialchars($fr['status']); ?>
+                                </span>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 3: TEACHER ASSIGNED SCHEDULES ==================== -->
+        <section class="rpt-table-scroll" id="rptPane-teacher-schedules" style="display: none;">
+            <div class="dir-table-header rpt-grid-teacher-sched">
+                <span class="col-head-active">SCHEDULE ID</span>
+                <span>EDUCATOR</span>
+                <span>ASSIGNED ROLE</span>
+                <span>CLASS TITLE</span>
+                <span>DATE &amp; TIME</span>
+                <span>VENUE</span>
+                <span class="align-right">SESSION STATUS</span>
+            </div>
+            <div class="dir-rows-stack">
+                <?php if (empty($teacher_schedules_list)): ?>
+                    <div class="empty-filter-state">No teacher schedule assignments found.</div>
+                <?php else: ?>
+                    <?php foreach ($teacher_schedules_list as $ts): ?>
+                        <?php
+                            $st_active = in_array(strtolower($ts['session_status']), ['scheduled', 'ongoing', 'completed'], true);
+                            $csv_row = htmlspecialchars(json_encode([
+                                $ts['sched_code'],
+                                $ts['teacher_name'],
+                                $ts['teacher_code'],
+                                $ts['assigned_role'],
+                                $ts['class_title'],
+                                $ts['session_date'],
+                                $ts['time_range'],
+                                $ts['venue'],
+                                $ts['session_status'],
+                            ]), ENT_QUOTES, 'UTF-8');
+                        ?>
+                        <article class="dir-row-card rpt-grid-teacher-sched <?php echo $st_active ? 'accent-green' : 'accent-muted'; ?>"
+                                 style="cursor: default;"
+                                 data-search="<?php echo htmlspecialchars(strtolower($ts['sched_code'] . ' ' . $ts['teacher_name'] . ' ' . $ts['teacher_code'] . ' ' . $ts['assigned_role'] . ' ' . $ts['class_title'] . ' ' . $ts['venue'] . ' ' . $ts['session_status'])); ?>"
+                                 data-csv="<?php echo $csv_row; ?>">
+                            <div><span class="dir-id-pill pill-tch"><?php echo htmlspecialchars($ts['sched_code']); ?></span></div>
+                            <div class="dir-contact-stack">
+                                <strong><?php echo htmlspecialchars($ts['teacher_name']); ?></strong>
+                                <span><?php echo htmlspecialchars($ts['teacher_code']); ?></span>
+                            </div>
+                            <div><span class="dir-class-pill pill-tch"><?php echo htmlspecialchars($ts['assigned_role']); ?></span></div>
+                            <div class="dir-fullname"><?php echo htmlspecialchars($ts['class_title']); ?></div>
+                            <div class="dir-contact-stack">
+                                <strong><?php echo htmlspecialchars($ts['session_date']); ?></strong>
+                                <span><?php echo htmlspecialchars($ts['time_range']); ?></span>
+                            </div>
+                            <div class="dir-muted-text"><?php echo htmlspecialchars($ts['venue']); ?></div>
+                            <div class="align-right">
+                                <span class="dir-status-badge <?php echo $st_active ? 'status-active' : 'status-inactive'; ?>">
+                                    &bull; <?php echo htmlspecialchars($ts['session_status']); ?>
+                                </span>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 4: REGISTERED PARTICIPANTS ROSTER ==================== -->
+        <section class="rpt-table-scroll" id="rptPane-enrolled-learners" style="display: none;">
+            <div class="dir-table-header rpt-grid-enrolled">
+                <span class="col-head-active">LEARNER ID</span>
+                <span>LEARNER NAME</span>
+                <span>COMMUNICATION PROFILE</span>
+                <span>BARANGAY &amp; MUNICIPALITY</span>
+                <span>ENROLLED CLASS</span>
+                <span class="align-right">ENROLLMENT DATE</span>
+            </div>
+            <div class="dir-rows-stack">
+                <?php if (empty($enrolled_learners_list)): ?>
+                    <div class="empty-filter-state">No active learner enrollments found.</div>
+                <?php else: ?>
+                    <?php foreach ($enrolled_learners_list as $el): ?>
+                        <?php
+                            $csv_row = htmlspecialchars(json_encode([
+                                $el['learner_code'],
+                                $el['full_name'],
+                                $el['hearing_status'] . ' / ' . $el['speech_status'],
+                                $el['location'],
+                                $el['class_label'],
+                                $el['enrollment_date'],
+                            ]), ENT_QUOTES, 'UTF-8');
+                        ?>
+                        <article class="dir-row-card rpt-grid-enrolled accent-green"
+                                 style="cursor: default;"
+                                 data-search="<?php echo htmlspecialchars(strtolower($el['learner_code'] . ' ' . $el['full_name'] . ' ' . $el['hearing_status'] . ' ' . $el['speech_status'] . ' ' . $el['location'] . ' ' . $el['class_label'])); ?>"
+                                 data-csv="<?php echo $csv_row; ?>">
+                            <div><span class="dir-id-pill pill-lrn"><?php echo htmlspecialchars($el['learner_code']); ?></span></div>
+                            <div class="dir-fullname"><?php echo htmlspecialchars($el['full_name']); ?></div>
+                            <div class="dir-comm-stack">
+                                <span class="comm-badge comm-hearing"><?php echo htmlspecialchars($el['hearing_status']); ?></span>
+                                <span class="comm-badge comm-speech"><?php echo htmlspecialchars($el['speech_status']); ?></span>
+                            </div>
+                            <div class="dir-muted-text"><?php echo htmlspecialchars($el['location']); ?></div>
+                            <div class="dir-spec-text"><?php echo htmlspecialchars($el['class_label']); ?></div>
+                            <div class="align-right dir-muted-text"><?php echo htmlspecialchars($el['enrollment_date']); ?></div>
+                        </article>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 5: ATTENDANCE & PERFORMANCE SUMMARY ==================== -->
+        <section class="rpt-table-scroll" id="rptPane-attendance-summary" style="display: none;">
+            <div class="dir-table-header rpt-grid-att-summary">
+                <span class="col-head-active">REPORT / SCHED</span>
+                <span>CLASS &amp; DATE</span>
+                <span>PRESENT / LATE</span>
+                <span>ABSENT / EXCUSED</span>
+                <span>ATTENDANCE RATE</span>
+                <span>SATISFACTORY RATINGS</span>
+                <span class="align-right">REPORT STATUS</span>
+            </div>
+            <div class="dir-rows-stack">
+                <?php if (empty($attendance_summary_list)): ?>
+                    <div class="empty-filter-state">No session attendance summaries recorded yet.</div>
+                <?php else: ?>
+                    <?php foreach ($attendance_summary_list as $as): ?>
+                        <?php
+                            $is_ver = $as['report_status'] === 'Verified';
+                            $csv_row = htmlspecialchars(json_encode([
+                                $as['report_code'] . ' • ' . $as['sched_code'],
+                                $as['class_title'],
+                                $as['session_date'],
+                                $as['present_late'],
+                                $as['absent_excused'],
+                                $as['attendance_rate'] . '%',
+                                "{$as['satisfactory_cnt']} / {$as['rated_cnt']}",
+                                $as['report_status'],
+                            ]), ENT_QUOTES, 'UTF-8');
+                        ?>
+                        <article class="dir-row-card rpt-grid-att-summary <?php echo $is_ver ? 'accent-green' : 'accent-muted'; ?>"
+                                 style="cursor: default;"
+                                 data-search="<?php echo htmlspecialchars(strtolower($as['report_code'] . ' ' . $as['sched_code'] . ' ' . $as['class_title'] . ' ' . $as['session_date'] . ' ' . $as['report_status'])); ?>"
+                                 data-csv="<?php echo $csv_row; ?>">
+                            <div class="dir-contact-stack">
+                                <span class="dir-id-pill pill-lrn" style="width: fit-content;"><?php echo htmlspecialchars($as['report_code']); ?></span>
+                                <span><?php echo htmlspecialchars($as['sched_code']); ?></span>
+                            </div>
+                            <div class="dir-contact-stack">
+                                <strong><?php echo htmlspecialchars($as['class_title']); ?></strong>
+                                <span><?php echo htmlspecialchars($as['session_date']); ?></span>
+                            </div>
+                            <div class="dir-muted-text"><?php echo htmlspecialchars($as['present_late']); ?></div>
+                            <div class="dir-muted-text"><?php echo htmlspecialchars($as['absent_excused']); ?></div>
+                            <div><span class="exp-pill"><?php echo number_format($as['attendance_rate'], 1); ?>%</span></div>
+                            <div><span class="dir-class-pill pill-tch"><?php echo $as['satisfactory_cnt']; ?> / <?php echo $as['rated_cnt']; ?> Satisfactory</span></div>
+                            <div class="align-right">
+                                <span class="dir-status-badge <?php echo $is_ver ? 'status-active' : 'status-inactive'; ?>">
+                                    &bull; <?php echo htmlspecialchars($as['report_status']); ?>
+                                </span>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </section>
+
         <div class="empty-filter-state" id="provEmptyFilter" style="display: none; margin-top: 14px;">
-            No post-class reports match your current search or filter selection.
+            No report records match your current search or filter selection.
         </div>
 
     </main>
@@ -531,7 +936,7 @@ $total_reports = count($reports_list);
 </div>
 
 <?php include __DIR__ . '/includes/logout_modal.php'; ?>
-<script src="assets/js/admin_reports.js?v=3"></script>
+<script src="assets/js/admin_reports.js?v=4"></script>
 
 </body>
 </html>
