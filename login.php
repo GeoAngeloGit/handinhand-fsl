@@ -130,8 +130,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <a href="index.php" class="back-home">&larr; Back to Home</a>
                 </div>
 
-                <div class="showcase-media-box">
-                    <img src="images/fsl-community.jpg" alt="Filipino Sign Language Community" onerror="this.style.display='none'">
+                <div class="showcase-media-box" style="overflow: hidden;">
+                    <img 
+                        src="assets\images\fsl-community.jpg" 
+                        alt="Filipino Sign Language Community" 
+                        style="width: 100%; height: 100%; object-fit: cover; display: block;"
+                        onerror="this.style.display='none'"
+                    >
                 </div>
 
                 <div class="brand-copy">
