@@ -462,9 +462,167 @@ document.addEventListener('DOMContentLoaded', () => {
             updateAttendanceCounters();
         }
 
+        const reportsByScheduleId = {};
+        reportCards.forEach(c => {
+            if (!c.dataset.modal) return;
+            try {
+                const d = JSON.parse(c.dataset.modal);
+                if (d && d.schedule_id) {
+                    reportsByScheduleId[String(d.schedule_id)] = d;
+                }
+            } catch (_) {}
+        });
+
+        let queuedPhotoFiles = new DataTransfer();
+        let removedPhotoIds = [];
+        const removedPhotoIdsInput = document.getElementById('removedPhotoIdsInput');
+        const existingPhotosWrap = document.getElementById('existingPhotosWrap');
+        const existingPhotosGrid = document.getElementById('existingPhotosGrid');
+        const makePhotosPreview = document.getElementById('makeRptPhotosPreview');
+
+        function getPhotoUrl(item) {
+            return typeof item === 'string' ? item : (item && item.url ? item.url : '');
+        }
+
+        function renderQueuedPhotos() {
+            const files = Array.from(queuedPhotoFiles.files || []);
+            if (photoNameEl) {
+                if (files.length === 0) {
+                    photoNameEl.textContent = (useSampleInput && useSampleInput.value === '1')
+                        ? 'sample_session_proof.jpg (Sample Attached)'
+                        : 'No files selected (you can choose 2 or more).';
+                } else if (files.length === 1) {
+                    photoNameEl.textContent = files[0].name;
+                } else {
+                    photoNameEl.textContent = `${files.length} photos queued: ${files.map(f => f.name).join(', ')}`;
+                }
+            }
+            if (!makePhotosPreview) return;
+            makePhotosPreview.innerHTML = '';
+            if (files.length === 0) {
+                makePhotosPreview.style.display = 'none';
+                return;
+            }
+            const previewUrls = files.map(f => URL.createObjectURL(f));
+            files.forEach((f, idx) => {
+                const wrap = document.createElement('div');
+                wrap.className = 'rpt-photo-thumb-wrap';
+
+                const img = document.createElement('img');
+                img.src = previewUrls[idx];
+                img.alt = f.name;
+                img.className = 'rpt-photo-thumb';
+                img.addEventListener('click', () => openTeacherLightbox(previewUrls, idx));
+
+                const remBtn = document.createElement('button');
+                remBtn.type = 'button';
+                remBtn.className = 'rpt-photo-remove-btn';
+                remBtn.title = 'Remove queued photo';
+                remBtn.setAttribute('aria-label', 'Remove queued photo');
+                remBtn.innerHTML = '&times;';
+                remBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const nextDt = new DataTransfer();
+                    Array.from(queuedPhotoFiles.files).forEach((item, i) => {
+                        if (i !== idx) nextDt.items.add(item);
+                    });
+                    queuedPhotoFiles = nextDt;
+                    if (photoInput) photoInput.files = queuedPhotoFiles.files;
+                    renderQueuedPhotos();
+                });
+
+                wrap.appendChild(img);
+                wrap.appendChild(remBtn);
+                makePhotosPreview.appendChild(wrap);
+            });
+            makePhotosPreview.style.display = 'grid';
+        }
+
+        function loadExistingReportIntoForm(scheduleId) {
+            queuedPhotoFiles = new DataTransfer();
+            if (photoInput) photoInput.files = queuedPhotoFiles.files;
+            if (useSampleInput) useSampleInput.value = '0';
+            removedPhotoIds = [];
+            if (removedPhotoIdsInput) removedPhotoIdsInput.value = '';
+            renderQueuedPhotos();
+
+            const rpt = reportsByScheduleId[String(scheduleId || '')] || null;
+            if (summaryNotes) {
+                summaryNotes.value = rpt ? (rpt.raw_summary_notes || '') : '';
+            }
+
+            if (rpt && rpt.student_logs && studentsContainer) {
+                Object.entries(rpt.student_logs).forEach(([lid, log]) => {
+                    const attSel = studentsContainer.querySelector(`select[name="attendance[${lid}]"]`);
+                    const grdSel = studentsContainer.querySelector(`select[name="grade[${lid}]"]`);
+                    const remInp = studentsContainer.querySelector(`input[name="remarks[${lid}]"]`);
+                    if (attSel && log.status) attSel.value = log.status;
+                    if (grdSel && log.rating) grdSel.value = log.rating;
+                    if (remInp) remInp.value = log.remarks || '';
+                });
+                updateAttendanceCounters();
+            }
+
+            if (existingPhotosWrap && existingPhotosGrid) {
+                existingPhotosGrid.innerHTML = '';
+                const savedPhotos = rpt && Array.isArray(rpt.photos) ? rpt.photos : [];
+                if (savedPhotos.length > 0) {
+                    const allUrls = savedPhotos.map(getPhotoUrl).filter(Boolean);
+                    savedPhotos.forEach((p, idx) => {
+                        const url = getPhotoUrl(p);
+                        if (!url) return;
+                        const pid = (typeof p === 'object' && p.photo_id) ? Number(p.photo_id) : 0;
+
+                        const wrap = document.createElement('div');
+                        wrap.className = 'rpt-photo-thumb-wrap';
+
+                        const img = document.createElement('img');
+                        img.src = url;
+                        img.alt = `Saved Photo ${idx + 1}`;
+                        img.className = 'rpt-photo-thumb';
+                        img.addEventListener('click', () => openTeacherLightbox(allUrls, idx));
+
+                        wrap.appendChild(img);
+
+                        if (pid > 0) {
+                            const remBtn = document.createElement('button');
+                            remBtn.type = 'button';
+                            remBtn.className = 'rpt-photo-remove-btn';
+                            remBtn.title = 'Remove saved photo';
+                            remBtn.setAttribute('aria-label', 'Remove saved photo');
+                            remBtn.innerHTML = '&times;';
+                            remBtn.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                if (!removedPhotoIds.includes(pid)) {
+                                    removedPhotoIds.push(pid);
+                                }
+                                if (removedPhotoIdsInput) {
+                                    removedPhotoIdsInput.value = JSON.stringify(removedPhotoIds);
+                                }
+                                wrap.remove();
+                                if (existingPhotosGrid.children.length === 0) {
+                                    existingPhotosWrap.style.display = 'none';
+                                }
+                            });
+                            wrap.appendChild(remBtn);
+                        }
+
+                        existingPhotosGrid.appendChild(wrap);
+                    });
+                    existingPhotosWrap.style.display = 'block';
+                } else {
+                    existingPhotosWrap.style.display = 'none';
+                }
+            }
+        }
+
         if (schedSelect) {
-            schedSelect.addEventListener('change', renderStudentsForSchedule);
+            schedSelect.addEventListener('change', () => {
+                renderStudentsForSchedule();
+                loadExistingReportIntoForm(schedSelect.value);
+            });
             renderStudentsForSchedule();
+            loadExistingReportIntoForm(schedSelect.value);
         }
 
         if (markAllBtn && studentsContainer) {
@@ -476,12 +634,92 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        let currentLightboxPhotos = [];
+        let currentLightboxIndex = 0;
+        const tLightbox = document.getElementById('teacherPhotoLightbox');
+        const tLightboxImg = document.getElementById('teacherLightboxImg');
+        const tLightboxCounter = document.getElementById('teacherLightboxCounter');
+        const tLightboxPrev = document.getElementById('prevTeacherLightboxBtn');
+        const tLightboxNext = document.getElementById('nextTeacherLightboxBtn');
+        const tLightboxClose = document.getElementById('closeTeacherLightboxBtn');
+
+        function renderTeacherLightbox() {
+            if (!tLightbox || !tLightboxImg || currentLightboxPhotos.length === 0) return;
+            tLightboxImg.src = currentLightboxPhotos[currentLightboxIndex];
+            if (tLightboxCounter) {
+                tLightboxCounter.textContent = `${currentLightboxIndex + 1} / ${currentLightboxPhotos.length}`;
+            }
+            const multi = currentLightboxPhotos.length > 1;
+            if (tLightboxPrev) tLightboxPrev.style.display = multi ? 'flex' : 'none';
+            if (tLightboxNext) tLightboxNext.style.display = multi ? 'flex' : 'none';
+        }
+
+        function openTeacherLightbox(photos, startIdx = 0) {
+            if (!tLightbox || !Array.isArray(photos) || photos.length === 0) return;
+            currentLightboxPhotos = photos;
+            currentLightboxIndex = Math.max(0, Math.min(startIdx, photos.length - 1));
+            renderTeacherLightbox();
+            tLightbox.classList.add('open');
+            tLightbox.setAttribute('aria-hidden', 'false');
+        }
+
+        function closeTeacherLightbox() {
+            if (!tLightbox) return;
+            tLightbox.classList.remove('open');
+            tLightbox.setAttribute('aria-hidden', 'true');
+        }
+
+        if (tLightboxClose) tLightboxClose.addEventListener('click', closeTeacherLightbox);
+        if (tLightboxPrev) {
+            tLightboxPrev.addEventListener('click', (e) => {
+                e.stopPropagation();
+                currentLightboxIndex = (currentLightboxIndex - 1 + currentLightboxPhotos.length) % currentLightboxPhotos.length;
+                renderTeacherLightbox();
+            });
+        }
+        if (tLightboxNext) {
+            tLightboxNext.addEventListener('click', (e) => {
+                e.stopPropagation();
+                currentLightboxIndex = (currentLightboxIndex + 1) % currentLightboxPhotos.length;
+                renderTeacherLightbox();
+            });
+        }
+        if (tLightbox) {
+            tLightbox.addEventListener('click', (e) => {
+                if (e.target === tLightbox) closeTeacherLightbox();
+            });
+        }
+        document.addEventListener('keydown', (e) => {
+            if (!tLightbox || !tLightbox.classList.contains('open')) return;
+            if (e.key === 'Escape') closeTeacherLightbox();
+            if (e.key === 'ArrowLeft' && currentLightboxPhotos.length > 1) {
+                currentLightboxIndex = (currentLightboxIndex - 1 + currentLightboxPhotos.length) % currentLightboxPhotos.length;
+                renderTeacherLightbox();
+            }
+            if (e.key === 'ArrowRight' && currentLightboxPhotos.length > 1) {
+                currentLightboxIndex = (currentLightboxIndex + 1) % currentLightboxPhotos.length;
+                renderTeacherLightbox();
+            }
+        });
+
         if (photoInput) {
             photoInput.addEventListener('change', () => {
-                if (photoInput.files && photoInput.files.length > 0) {
-                    if (photoNameEl) photoNameEl.textContent = photoInput.files[0].name;
-                    if (useSampleInput) useSampleInput.value = '0';
-                }
+                const picked = photoInput.files ? Array.from(photoInput.files) : [];
+                if (picked.length === 0) return;
+
+                const existingKeys = new Set(
+                    Array.from(queuedPhotoFiles.files).map(f => `${f.name}|${f.size}|${f.lastModified}`)
+                );
+                picked.forEach(f => {
+                    const key = `${f.name}|${f.size}|${f.lastModified}`;
+                    if (!existingKeys.has(key)) {
+                        queuedPhotoFiles.items.add(f);
+                        existingKeys.add(key);
+                    }
+                });
+                photoInput.files = queuedPhotoFiles.files;
+                if (useSampleInput) useSampleInput.value = '0';
+                renderQueuedPhotos();
             });
         }
 
@@ -502,8 +740,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (submitReportBtn && reportForm) {
             submitReportBtn.addEventListener('click', () => {
                 const notesVal = summaryNotes ? summaryNotes.value.trim() : '';
-                const hasFile = (photoInput && photoInput.files && photoInput.files.length > 0) ||
-                                (useSampleInput && useSampleInput.value === '1');
+                const remainingSavedPhotos = existingPhotosGrid ? existingPhotosGrid.children.length : 0;
+                const hasFile = (queuedPhotoFiles && queuedPhotoFiles.files && queuedPhotoFiles.files.length > 0) ||
+                                (useSampleInput && useSampleInput.value === '1') ||
+                                remainingSavedPhotos > 0;
 
                 if (!notesVal) {
                     alert('Please enter Session Summary Notes before final submission (or click "Save as Draft").');
@@ -511,7 +751,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 if (!hasFile) {
-                    alert('Session Photo Proof is required before submitting. Browse a photo or click "+ Use Sample Session Photo".');
+                    alert('Session Photo Proof is required before submitting. Browse one or more photos or click "+ Use Sample Session Photo".');
                     return;
                 }
 
@@ -532,7 +772,15 @@ document.addEventListener('DOMContentLoaded', () => {
             makeModal.setAttribute('aria-hidden', 'true');
         }
 
-        if (openMakeBtn) openMakeBtn.addEventListener('click', openMakeModal);
+        if (openMakeBtn) {
+            openMakeBtn.addEventListener('click', () => {
+                if (schedSelect) {
+                    renderStudentsForSchedule();
+                    loadExistingReportIntoForm(schedSelect.value);
+                }
+                openMakeModal();
+            });
+        }
         if (closeMakeBtn) closeMakeBtn.addEventListener('click', closeMakeModal);
         if (cancelMakeBtn) cancelMakeBtn.addEventListener('click', closeMakeModal);
         if (makeModal) {
@@ -549,19 +797,44 @@ document.addEventListener('DOMContentLoaded', () => {
         function openViewReportModal(card) {
             if (!viewModal || !card.dataset.modal) return;
             const data = JSON.parse(card.dataset.modal);
+            const rawPhotos = Array.isArray(data.photos) && data.photos.length > 0
+                ? data.photos
+                : (data.photo_path ? [data.photo_path] : []);
+            const photos = rawPhotos.map(getPhotoUrl).filter(Boolean);
 
             document.getElementById('viewRptCodes').textContent = `${data.report_code} • ${data.sched_code}`;
             document.getElementById('viewRptTitle').textContent = data.title;
             document.getElementById('viewRptMeta').textContent = data.meta_line;
             document.getElementById('viewRptNotes').textContent = data.notes;
             document.getElementById('viewRptAttendance').textContent = data.attendance;
-            document.getElementById('viewRptPhotoStatus').textContent = data.has_photo ? 'Photo Attached' : 'No Photo Yet';
+            document.getElementById('viewRptPhotoStatus').textContent = photos.length > 0
+                ? `${photos.length} Photo${photos.length === 1 ? '' : 's'} Attached`
+                : 'No Photo Yet';
             document.getElementById('viewRptTimestamp').textContent = data.timestamp;
+
+            const photosWrap = document.getElementById('viewRptPhotosWrap');
+            const photosGrid = document.getElementById('viewRptPhotosGrid');
+            if (photosWrap && photosGrid) {
+                photosGrid.innerHTML = '';
+                if (photos.length > 0) {
+                    photos.forEach((src, idx) => {
+                        const img = document.createElement('img');
+                        img.src = src;
+                        img.alt = `Session Photo ${idx + 1}`;
+                        img.className = 'rpt-photo-thumb';
+                        img.addEventListener('click', () => openTeacherLightbox(photos, idx));
+                        photosGrid.appendChild(img);
+                    });
+                    photosWrap.style.display = 'block';
+                } else {
+                    photosWrap.style.display = 'none';
+                }
+            }
 
             const stEl = document.getElementById('viewRptStatus');
             if (stEl) {
                 stEl.textContent = data.status;
-                stEl.className = `class-status-pill ${data.status === 'Submitted' ? 'status-active' : 'status-rescheduled'}`;
+                stEl.className = `class-status-pill ${data.status === 'Verified' || data.status === 'Finished' ? 'status-active' : 'status-rescheduled'}`;
             }
 
             viewModal.classList.add('open');
@@ -585,6 +858,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (schedSelect) {
                     schedSelect.value = btn.dataset.scheduleId;
                     renderStudentsForSchedule();
+                    loadExistingReportIntoForm(schedSelect.value);
                 }
                 openMakeModal();
             });

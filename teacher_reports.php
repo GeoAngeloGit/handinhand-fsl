@@ -160,22 +160,61 @@ if (isset($conn) && $conn instanceof mysqli) {
                 $status_label  = $status_map[$raw_status] ?? 'Pending';
                 $admin_remarks = trim((string)($rp['admin_remarks'] ?? ''));
 
-                $photo_path = trim((string)($rp['photo_proof'] ?? ($rp['session_photo'] ?? '')));
-                $has_photo  = ($photo_path !== '');
+                $photos = [];
+                try {
+                    $p_stmt = $conn->prepare("SELECT photo_id, photo_file_path FROM report_photos WHERE report_id = ? ORDER BY photo_id ASC");
+                    if ($p_stmt) {
+                        $p_stmt->bind_param('i', $rid);
+                        $p_stmt->execute();
+                        $p_res = $p_stmt->get_result();
+                        while ($pr = $p_res->fetch_assoc()) {
+                            $pp = trim((string)($pr['photo_file_path'] ?? ''));
+                            if ($pp !== '') {
+                                $photos[] = [
+                                    'photo_id' => (int)$pr['photo_id'],
+                                    'url'      => $pp,
+                                ];
+                            }
+                        }
+                        $p_stmt->close();
+                    }
+                } catch (Throwable $ignore) {}
+
+                $photo_path = !empty($photos) ? $photos[0]['url'] : trim((string)($rp['photo_proof'] ?? ($rp['session_photo'] ?? '')));
+                $has_photo  = (!empty($photos) || $photo_path !== '');
 
                 $dt = (string)($rp['session_date'] ?? date('Y-m-d'));
                 $tm = !empty($rp['start_time']) ? date('h:i A', strtotime((string)$rp['start_time'])) : '09:00 AM';
                 $loc = $rp['location'] ?? 'Legazpi City (Brgy. Rawis)';
 
-                // Attendance summary from session_attendance if available
-                $present_cnt = (int)($rp['present_count'] ?? 0);
-                $total_cnt   = (int)($rp['total_students'] ?? 0);
+                // Attendance summary & per-learner logs from session_attendance
+                $present_cnt  = (int)($rp['present_count'] ?? 0);
+                $total_cnt    = (int)($rp['total_students'] ?? 0);
+                $student_logs = [];
                 try {
-                    if ($ratt = $conn->query("SELECT COUNT(*) AS tot, SUM(CASE WHEN LOWER(status)='present' THEN 1 ELSE 0 END) AS pres FROM session_attendance WHERE report_id = {$rid}")) {
-                        $ar = $ratt->fetch_assoc();
-                        if ((int)($ar['tot'] ?? 0) > 0) {
-                            $total_cnt   = (int)$ar['tot'];
-                            $present_cnt = (int)$ar['pres'];
+                    $a_stmt = $conn->prepare("SELECT learner_id, status, session_rating, remarks FROM session_attendance WHERE report_id = ?");
+                    if ($a_stmt) {
+                        $a_stmt->bind_param('i', $rid);
+                        $a_stmt->execute();
+                        $a_res = $a_stmt->get_result();
+                        $tot_rows  = 0;
+                        $pres_rows = 0;
+                        while ($ar = $a_res->fetch_assoc()) {
+                            $tot_rows++;
+                            $st_lower = strtolower((string)($ar['status'] ?? 'present'));
+                            if ($st_lower === 'present') {
+                                $pres_rows++;
+                            }
+                            $student_logs[(int)$ar['learner_id']] = [
+                                'status'  => ucfirst($st_lower),
+                                'rating'  => (string)($ar['session_rating'] ?? 'Satisfactory'),
+                                'remarks' => (string)($ar['remarks'] ?? ''),
+                            ];
+                        }
+                        $a_stmt->close();
+                        if ($tot_rows > 0) {
+                            $total_cnt   = $tot_rows;
+                            $present_cnt = $pres_rows;
                         }
                     }
                 } catch (Throwable $ignore) {}
@@ -185,14 +224,17 @@ if (isset($conn) && $conn instanceof mysqli) {
                     : (!empty($rp['created_at']) ? date('m/d/Y, h:i A', strtotime((string)$rp['created_at'])) : date('m/d/Y, h:i A'));
 
                 $reports_list[] = [
-                    'raw_id'      => $rid,
-                    'report_code' => sprintf('RPT-%05d', $rid),
-                    'sched_code'  => $sid > 0 ? sprintf('SCH-%03d', $sid) : 'SCH-001',
-                    'title'       => $rp['class_name'] ?? 'FSL Session Report',
-                    'meta_line'   => "{$loc} • {$dt} ({$tm})",
-                    'notes'       => $rp['summary_notes'] ?? ($rp['notes'] ?? 'Session summary pending completion.'),
-                    'has_photo'   => $has_photo,
-                    'photo_path'  => $photo_path,
+                    'raw_id'            => $rid,
+                    'report_code'       => sprintf('RPT-%05d', $rid),
+                    'sched_code'        => $sid > 0 ? sprintf('SCH-%03d', $sid) : 'SCH-001',
+                    'title'             => $rp['class_name'] ?? 'FSL Session Report',
+                    'meta_line'         => "{$loc} • {$dt} ({$tm})",
+                    'notes'             => $rp['summary_notes'] ?? ($rp['notes'] ?? 'Session summary pending completion.'),
+                    'raw_summary_notes' => trim((string)($rp['summary_notes'] ?? '')),
+                    'has_photo'         => $has_photo,
+                    'photo_path'        => $photo_path,
+                    'photos'            => $photos,
+                    'student_logs'      => $student_logs,
                     'status'      => $status_label,
                     'status_slug' => strtolower(str_replace(' ', '-', $status_label)),
                     'schedule_id' => $sid,
@@ -229,7 +271,7 @@ unset($_SESSION['report_flash'], $_SESSION['report_flash_type']);
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="assets/css/teacher.css?v=8">
+    <link rel="stylesheet" href="assets/css/teacher.css?v=10">
 </head>
 <body>
 
@@ -491,11 +533,19 @@ unset($_SESSION['report_flash'], $_SESSION['report_flash_type']);
                     <button type="button" class="btn-sample-photo" id="useSamplePhotoBtn">+ Use Sample Session Photo</button>
                 </div>
 
+                <input type="hidden" name="removed_photo_ids" id="removedPhotoIdsInput" value="">
+
+                <div id="existingPhotosWrap" style="display: none; margin-bottom: 10px;">
+                    <span class="cls-box-eyebrow" style="color: var(--text-muted); margin-bottom: 4px;">SAVED REPORT PHOTOS (CLICK TO ENLARGE, &times; TO REMOVE)</span>
+                    <div class="rpt-photos-grid" id="existingPhotosGrid"></div>
+                </div>
+
                 <div class="rpt-photo-dropzone">
                     <label for="sessionPhotoInput" class="btn-browse-photo">Browse...</label>
-                    <input type="file" id="sessionPhotoInput" name="session_photo" accept="image/*" style="display: none;">
-                    <span class="rpt-file-name" id="selectedPhotoName">No file selected.</span>
+                    <input type="file" id="sessionPhotoInput" name="session_photo[]" accept="image/*" multiple style="display: none;">
+                    <span class="rpt-file-name" id="selectedPhotoName">No files selected (you can choose 2 or more).</span>
                 </div>
+                <div class="rpt-photos-grid" id="makeRptPhotosPreview" style="display: none; margin-top: 8px;"></div>
             </div>
 
             <!-- Modal Action Footer -->
@@ -540,6 +590,11 @@ unset($_SESSION['report_flash'], $_SESSION['report_flash_type']);
             <p class="cls-modal-desc" id="viewRptAdminRemarks"></p>
         </div>
 
+        <div class="cls-overview-box" id="viewRptPhotosWrap" style="display: none;">
+            <span class="cls-box-eyebrow">ATTACHED SESSION PHOTOS (CLICK TO ENLARGE)</span>
+            <div class="rpt-photos-grid" id="viewRptPhotosGrid"></div>
+        </div>
+
         <div class="cls-detail-rows">
             <div class="cls-detail-row">
                 <span class="cls-row-label">Attendance Recorded</span>
@@ -561,11 +616,20 @@ unset($_SESSION['report_flash'], $_SESSION['report_flash_type']);
     </div>
 </div>
 
+<!-- ==================== PHOTO LIGHTBOX MODAL ==================== -->
+<div class="photo-lightbox-backdrop" id="teacherPhotoLightbox" aria-hidden="true">
+    <button type="button" class="photo-lightbox-close" id="closeTeacherLightboxBtn" aria-label="Close enlarged photo">&times;</button>
+    <button type="button" class="photo-lightbox-nav prev" id="prevTeacherLightboxBtn" aria-label="Previous photo">&#8249;</button>
+    <img id="teacherLightboxImg" class="photo-lightbox-img" src="" alt="Enlarged Session Photo">
+    <button type="button" class="photo-lightbox-nav next" id="nextTeacherLightboxBtn" aria-label="Next photo">&#8250;</button>
+    <div class="photo-lightbox-counter" id="teacherLightboxCounter"></div>
+</div>
+
 <script>
 window.ROSTERS_BY_CLASS = <?php echo json_encode($rosters_by_class, JSON_UNESCAPED_UNICODE); ?>;
 </script>
 <?php include __DIR__ . '/includes/logout_modal.php'; ?>
-<script src="assets/js/teacher.js?v=3"></script>
+<script src="assets/js/teacher.js?v=5"></script>
 
 <?php include __DIR__ . '/includes/teacher_profile_modal.php'; ?>
 

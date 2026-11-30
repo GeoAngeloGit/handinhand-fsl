@@ -182,6 +182,74 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    let provLightboxPhotos = [];
+    let provLightboxIndex = 0;
+    const pLightbox = document.getElementById('provPhotoLightbox');
+    const pLightboxImg = document.getElementById('provLightboxImg');
+    const pLightboxCounter = document.getElementById('provLightboxCounter');
+    const pLightboxPrev = document.getElementById('prevProvLightboxBtn');
+    const pLightboxNext = document.getElementById('nextProvLightboxBtn');
+    const pLightboxClose = document.getElementById('closeProvLightboxBtn');
+
+    function renderProvLightbox() {
+        if (!pLightbox || !pLightboxImg || provLightboxPhotos.length === 0) return;
+        pLightboxImg.src = provLightboxPhotos[provLightboxIndex];
+        if (pLightboxCounter) {
+            pLightboxCounter.textContent = `${provLightboxIndex + 1} / ${provLightboxPhotos.length}`;
+        }
+        const multi = provLightboxPhotos.length > 1;
+        if (pLightboxPrev) pLightboxPrev.style.display = multi ? 'flex' : 'none';
+        if (pLightboxNext) pLightboxNext.style.display = multi ? 'flex' : 'none';
+    }
+
+    function openProvLightbox(photos, startIdx = 0) {
+        if (!pLightbox || !Array.isArray(photos) || photos.length === 0) return;
+        provLightboxPhotos = photos;
+        provLightboxIndex = Math.max(0, Math.min(startIdx, photos.length - 1));
+        renderProvLightbox();
+        pLightbox.classList.add('open');
+        pLightbox.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeProvLightbox() {
+        if (!pLightbox) return;
+        pLightbox.classList.remove('open');
+        pLightbox.setAttribute('aria-hidden', 'true');
+    }
+
+    if (pLightboxClose) pLightboxClose.addEventListener('click', closeProvLightbox);
+    if (pLightboxPrev) {
+        pLightboxPrev.addEventListener('click', (e) => {
+            e.stopPropagation();
+            provLightboxIndex = (provLightboxIndex - 1 + provLightboxPhotos.length) % provLightboxPhotos.length;
+            renderProvLightbox();
+        });
+    }
+    if (pLightboxNext) {
+        pLightboxNext.addEventListener('click', (e) => {
+            e.stopPropagation();
+            provLightboxIndex = (provLightboxIndex + 1) % provLightboxPhotos.length;
+            renderProvLightbox();
+        });
+    }
+    if (pLightbox) {
+        pLightbox.addEventListener('click', (e) => {
+            if (e.target === pLightbox) closeProvLightbox();
+        });
+    }
+    document.addEventListener('keydown', (e) => {
+        if (!pLightbox || !pLightbox.classList.contains('open')) return;
+        if (e.key === 'Escape') closeProvLightbox();
+        if (e.key === 'ArrowLeft' && provLightboxPhotos.length > 1) {
+            provLightboxIndex = (provLightboxIndex - 1 + provLightboxPhotos.length) % provLightboxPhotos.length;
+            renderProvLightbox();
+        }
+        if (e.key === 'ArrowRight' && provLightboxPhotos.length > 1) {
+            provLightboxIndex = (provLightboxIndex + 1) % provLightboxPhotos.length;
+            renderProvLightbox();
+        }
+    });
+
     document.querySelectorAll('.prov-report-card').forEach(card => {
         card.addEventListener('click', () => {
             const raw = card.dataset.report;
@@ -207,12 +275,25 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('prmCoordinatorNotes').value = rpt.coordinator_note || '';
 
             const photoWrap = document.getElementById('prmPhotoWrap');
-            const photoImg = document.getElementById('prmPhotoImg');
-            if (rpt.has_photo && rpt.photo_url) {
-                photoImg.src = rpt.photo_url;
-                photoWrap.style.display = 'block';
-            } else {
-                photoWrap.style.display = 'none';
+            const photosGrid = document.getElementById('prmPhotosGrid');
+            const photos = Array.isArray(rpt.photos) && rpt.photos.length > 0
+                ? rpt.photos
+                : (rpt.photo_url ? [rpt.photo_url] : []);
+            if (photoWrap && photosGrid) {
+                photosGrid.innerHTML = '';
+                if (photos.length > 0) {
+                    photos.forEach((src, idx) => {
+                        const img = document.createElement('img');
+                        img.src = src;
+                        img.alt = `Session Photo ${idx + 1}`;
+                        img.className = 'rpt-photo-thumb';
+                        img.addEventListener('click', () => openProvLightbox(photos, idx));
+                        photosGrid.appendChild(img);
+                    });
+                    photoWrap.style.display = 'block';
+                } else {
+                    photoWrap.style.display = 'none';
+                }
             }
 
             // Render Attendance List

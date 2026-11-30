@@ -134,40 +134,88 @@ try {
         }
     }
 
-    // ---------- Photo ----------
-    $photo_path = '';
-    $upload     = $_FILES['session_photo'] ?? null;
+    // ---------- Remove existing photos if requested ----------
+    $files_to_delete = [];
+    $raw_removed     = trim((string)($_POST['removed_photo_ids'] ?? ''));
+    if ($raw_removed !== '') {
+        $decoded = json_decode($raw_removed, true);
+        $ids_raw = is_array($decoded) ? $decoded : explode(',', $raw_removed);
+        $remove_ids = array_values(array_unique(array_filter(array_map('intval', $ids_raw), fn($id) => $id > 0)));
 
-    if ($upload && $upload['error'] !== UPLOAD_ERR_NO_FILE) {
-        if ($upload['error'] !== UPLOAD_ERR_OK || $upload['size'] > 5 * 1024 * 1024) {
-            throw new RuntimeException('Photo upload failed. Use an image up to 5 MB (check the PHP upload limit).');
+        if (!empty($remove_ids)) {
+            $sel_p = $conn->prepare('SELECT photo_file_path FROM report_photos WHERE photo_id = ? AND report_id = ? LIMIT 1');
+            $del_p = $conn->prepare('DELETE FROM report_photos WHERE photo_id = ? AND report_id = ?');
+            foreach ($remove_ids as $pid) {
+                $sel_p->bind_param('ii', $pid, $report_id);
+                $sel_p->execute();
+                $prow = $sel_p->get_result()->fetch_assoc();
+                if ($prow) {
+                    $del_p->bind_param('ii', $pid, $report_id);
+                    $del_p->execute();
+                    $rel = (string)($prow['photo_file_path'] ?? '');
+                    if (str_starts_with($rel, 'uploads/session_photos/')) {
+                        $files_to_delete[] = __DIR__ . '/../' . $rel;
+                    }
+                }
+            }
+            $sel_p->close();
+            $del_p->close();
         }
+    }
+
+    // ---------- Photos (supports 1 or multiple uploaded images) ----------
+    $photo_paths = [];
+    $saved_files = [];
+    $upload      = $_FILES['session_photo'] ?? null;
+
+    if ($upload && isset($upload['name'])) {
+        $names = is_array($upload['name']) ? $upload['name'] : [$upload['name']];
+        $tmps  = is_array($upload['tmp_name']) ? $upload['tmp_name'] : [$upload['tmp_name']];
+        $errs  = is_array($upload['error']) ? $upload['error'] : [$upload['error']];
+        $sizes = is_array($upload['size']) ? $upload['size'] : [$upload['size']];
+
         $types = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-        $mime  = (new finfo(FILEINFO_MIME_TYPE))->file($upload['tmp_name']);
-        if (!isset($types[$mime])) {
-            throw new RuntimeException('Only JPG, PNG, or WEBP photos are allowed.');
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $dir   = __DIR__ . '/../uploads/session_photos/';
+
+        foreach ($errs as $idx => $err) {
+            if ($err === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            if ($err !== UPLOAD_ERR_OK || ($sizes[$idx] ?? 0) > 5 * 1024 * 1024) {
+                throw new RuntimeException('Photo upload failed. Use images up to 5 MB each (check the PHP upload limit).');
+            }
+            $tmp = (string)($tmps[$idx] ?? '');
+            $mime = $tmp !== '' ? $finfo->file($tmp) : false;
+            if (!$mime || !isset($types[$mime])) {
+                throw new RuntimeException('Only JPG, PNG, or WEBP photos are allowed.');
+            }
+            if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
+                throw new RuntimeException('Could not create the photo folder.');
+            }
+            $name = 'session_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $types[$mime];
+            if (!move_uploaded_file($tmp, $dir . $name)) {
+                throw new RuntimeException('Could not save an uploaded photo.');
+            }
+            $saved_files[] = $dir . $name;
+            $saved_file    = $dir . $name;
+            $photo_paths[] = 'uploads/session_photos/' . $name;
         }
-        $dir = __DIR__ . '/../uploads/session_photos/';
-        if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
-            throw new RuntimeException('Could not create the photo folder.');
-        }
-        $name = 'session_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $types[$mime];
-        if (!move_uploaded_file($upload['tmp_name'], $dir . $name)) {
-            throw new RuntimeException('Could not save the photo.');
-        }
-        $saved_file = $dir . $name;
-        $photo_path = 'uploads/session_photos/' . $name;
-    } elseif (($_POST['use_sample_photo'] ?? '0') === '1') {
+    }
+
+    if (empty($photo_paths) && (($_POST['use_sample_photo'] ?? '0') === '1')) {
         if (!is_file(__DIR__ . '/../assets/img/sample_session_proof.jpg')) {
             throw new RuntimeException('The sample photo file does not exist. Use Browse to choose a photo.');
         }
-        $photo_path = 'assets/img/sample_session_proof.jpg';
+        $photo_paths[] = 'assets/img/sample_session_proof.jpg';
     }
 
-    if ($photo_path !== '') {
+    if (!empty($photo_paths)) {
         $stmt = $conn->prepare('INSERT INTO report_photos (report_id, photo_file_path) VALUES (?, ?)');
-        $stmt->bind_param('is', $report_id, $photo_path);
-        $stmt->execute();
+        foreach ($photo_paths as $pp) {
+            $stmt->bind_param('is', $report_id, $pp);
+            $stmt->execute();
+        }
         $stmt->close();
     }
 
@@ -191,13 +239,24 @@ try {
         $stmt->execute();
         $stmt->close();
         $conn->commit();
+        foreach ($files_to_delete as $old_f) {
+            if ($old_f !== '' && is_file($old_f)) {
+                @unlink($old_f);
+            }
+        }
         finish('Session report saved as draft.', 'success');
     }
 
     // sp_finalize_class_report runs START TRANSACTION, which first commits the work above.
     $conn->commit();
+    foreach ($files_to_delete as $old_f) {
+        if ($old_f !== '' && is_file($old_f)) {
+            @unlink($old_f);
+        }
+    }
     $in_transaction = false;
-    $saved_file     = '';   // the photo record is now saved, so keep the file
+    $saved_files    = [];
+    $saved_file     = '';   // the photo records are now saved, so keep the files
     $finalizing     = true;
 
     $stmt = $conn->prepare('CALL sp_finalize_class_report(?, ?, ?)');
@@ -210,7 +269,13 @@ try {
     if ($in_transaction) {
         $conn->rollback();
     }
-    if ($saved_file !== '' && is_file($saved_file)) {
+    if (!empty($saved_files)) {
+        foreach ($saved_files as $sf) {
+            if ($sf !== '' && is_file($sf)) {
+                unlink($sf);
+            }
+        }
+    } elseif ($saved_file !== '' && is_file($saved_file)) {
         unlink($saved_file);
     }
     error_log('teacher_save_report: ' . $e->getMessage());

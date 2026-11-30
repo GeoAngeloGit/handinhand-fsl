@@ -171,7 +171,21 @@ if (isset($conn) && $conn instanceof mysqli) {
                     $a_stmt->close();
                 }
 
-                $photo_path = trim((string)($r['photo_path'] ?? ''));
+                $photos = [];
+                $p_stmt = $conn->prepare("SELECT photo_file_path FROM report_photos WHERE report_id = ? ORDER BY photo_id ASC");
+                if ($p_stmt) {
+                    $p_stmt->bind_param('i', $rid);
+                    $p_stmt->execute();
+                    $p_res = $p_stmt->get_result();
+                    while ($pr = $p_res->fetch_assoc()) {
+                        $pp = trim((string)($pr['photo_file_path'] ?? ''));
+                        if ($pp !== '') {
+                            $photos[] = $pp;
+                        }
+                    }
+                    $p_stmt->close();
+                }
+                $photo_path = $photos[0] ?? trim((string)($r['photo_path'] ?? ''));
                 $summary_text = trim((string)($r['summary_notes'] ?? '')) ?: 'Session summary pending completion.';
 
                 $reports_list[] = [
@@ -188,8 +202,9 @@ if (isset($conn) && $conn instanceof mysqli) {
                     'summary'          => $summary_text,
                     'coordinator_note' => $r['admin_remarks'] ?? '',
                     'status'           => $status_label,
-                    'has_photo'        => $photo_path !== '',
+                    'has_photo'        => !empty($photos) || $photo_path !== '',
                     'photo_url'        => $photo_path,
+                    'photos'           => $photos,
                     'att_summary'      => "{$att_present}/{$att_total} Present",
                     'submitted_label'  => $submitted_label,
                     'learner_logs'     => $learner_logs,
@@ -384,7 +399,7 @@ if (isset($conn) && $conn instanceof mysqli) {
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="assets/css/admin.css?v=12">
+    <link rel="stylesheet" href="assets/css/admin.css?v=14">
 </head>
 <body>
 
@@ -613,7 +628,8 @@ if (isset($conn) && $conn instanceof mysqli) {
 
                             <div class="prov-card-badges">
                                 <?php if ($rpt['has_photo']): ?>
-                                    <span class="prov-photo-pill">&#128247; Photo Attached</span>
+                                    <?php $p_cnt = count($rpt['photos'] ?? []); ?>
+                                    <span class="prov-photo-pill">&#128247; <?php echo $p_cnt > 1 ? "{$p_cnt} Photos" : 'Photo Attached'; ?></span>
                                 <?php endif; ?>
                                 <span class="prov-status-pill <?php echo $status_pill_class; ?>">
                                     <?php echo htmlspecialchars($rpt['status']); ?>
@@ -884,8 +900,8 @@ if (isset($conn) && $conn instanceof mysqli) {
                 <p id="prmSummaryText" style="font-size: 0.78rem; color: var(--maroon-deep); line-height: 1.55; margin-bottom: 10px;">—</p>
 
                 <div id="prmPhotoWrap" style="display: none; margin-top: 10px;">
-                    <span class="menu-label" style="color: var(--text-muted); padding: 0; margin-bottom: 6px;">ATTACHED SESSION PHOTO</span>
-                    <img id="prmPhotoImg" src="" alt="Session Photo" style="width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border-soft);">
+                    <span class="menu-label" style="color: var(--text-muted); padding: 0; margin-bottom: 6px;">ATTACHED SESSION PHOTOS (CLICK TO ENLARGE)</span>
+                    <div class="rpt-photos-grid" id="prmPhotosGrid"></div>
                 </div>
             </section>
 
@@ -935,8 +951,17 @@ if (isset($conn) && $conn instanceof mysqli) {
     </div>
 </div>
 
+<!-- ==================== PHOTO LIGHTBOX MODAL ==================== -->
+<div class="photo-lightbox-backdrop" id="provPhotoLightbox" aria-hidden="true">
+    <button type="button" class="photo-lightbox-close" id="closeProvLightboxBtn" aria-label="Close enlarged photo">&times;</button>
+    <button type="button" class="photo-lightbox-nav prev" id="prevProvLightboxBtn" aria-label="Previous photo">&#8249;</button>
+    <img id="provLightboxImg" class="photo-lightbox-img" src="" alt="Enlarged Session Photo">
+    <button type="button" class="photo-lightbox-nav next" id="nextProvLightboxBtn" aria-label="Next photo">&#8250;</button>
+    <div class="photo-lightbox-counter" id="provLightboxCounter"></div>
+</div>
+
 <?php include __DIR__ . '/includes/logout_modal.php'; ?>
-<script src="assets/js/admin_reports.js?v=4"></script>
+<script src="assets/js/admin_reports.js?v=5"></script>
 
 </body>
 </html>
