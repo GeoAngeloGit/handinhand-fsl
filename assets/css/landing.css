@@ -378,6 +378,10 @@ body {
     background-color: var(--maroon-deep);
     margin-bottom: 20px;
     box-shadow: 0 10px 20px rgba(91, 15, 43, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
 }
 
 .value-item h3 {

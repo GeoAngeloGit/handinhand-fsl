@@ -98,32 +98,58 @@
             <h2 class="section-heading">Our Values</h2>
 
             <div class="values-grid">
+                <!-- 1. Holistic Inclusion (Connected Community / Users) -->
                 <div class="value-item">
-                    <div class="value-icon-box" aria-hidden="true"></div>
+                    <div class="value-icon-box" aria-hidden="true" style="display:flex;align-items:center;justify-content:center;color:#FFFFFF;">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                            <circle cx="9" cy="7" r="4"></circle>
+                            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                        </svg>
+                    </div>
                     <h3>Holistic Inclusion</h3>
                     <p>
                         Welcoming Deaf, hard-of-speech, and hearing learners alike into an accessible learning environment tailored to their individual communication needs.
                     </p>
                 </div>
 
+                <!-- 2. Adaptive Continuity (Continuous Loop / Refresh Path) -->
                 <div class="value-item">
-                    <div class="value-icon-box" aria-hidden="true"></div>
+                    <div class="value-icon-box" aria-hidden="true" style="display:flex;align-items:center;justify-content:center;color:#FFFFFF;">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="23 4 23 10 17 10"></polyline>
+                            <polyline points="1 20 1 14 7 14"></polyline>
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                        </svg>
+                    </div>
                     <h3>Adaptive Continuity</h3>
                     <p>
                         Ensuring steady, long-term community support across Albay so learners never lose their academic progress when relocating between barangays or navigating schedule changes.
                     </p>
                 </div>
 
+                <!-- 3. Nurturing Empowerment (Heart in Hand / Care & Mentorship) -->
                 <div class="value-item">
-                    <div class="value-icon-box" aria-hidden="true"></div>
+                    <div class="value-icon-box" aria-hidden="true" style="display:flex;align-items:center;justify-content:center;color:#FFFFFF;">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                        </svg>
+                    </div>
                     <h3>Nurturing Empowerment</h3>
                     <p>
                         Freeing volunteer FSL instructors from disorganized manual paperwork so their time and energy go directly toward teaching and mentoring.
                     </p>
                 </div>
 
+                <!-- 4. Dependable Stewardship (Verified Shield / Accurate Records) -->
                 <div class="value-item">
-                    <div class="value-icon-box" aria-hidden="true"></div>
+                    <div class="value-icon-box" aria-hidden="true" style="display:flex;align-items:center;justify-content:center;color:#FFFFFF;">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                            <polyline points="9 12 11 14 15 10"></polyline>
+                        </svg>
+                    </div>
                     <h3>Dependable Stewardship</h3>
                     <p>
                         Maintaining accurate, centralized records of class rosters, attendance, and learner growth to prevent missed sessions and student drop-outs.
@@ -132,7 +158,6 @@
             </div>
         </div>
     </section>
-
 
     <!-- ==================== ABOUT US SECTION ==================== -->
     <section class="about-section" id="about-us">
