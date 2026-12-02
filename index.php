@@ -162,11 +162,27 @@
     <!-- ==================== ABOUT US SECTION ==================== -->
     <section class="about-section" id="about-us">
         <div class="container about-grid">
-            <div class="bento-collage">
+<div class="bento-collage">
                 <div class="bento-col-left">
-                    <div class="bento-block maroon-dark tall"></div>
-                    <div class="bento-block white-card short"></div>
+                    <!-- Tall Dark Maroon Block -->
+                    <div class="bento-block maroon-dark tall" style="position: relative; overflow: hidden;">
+                        <img 
+                            src="assets/images/bento_1.jpg" 
+                            alt="FSL mentor guiding a young learner" 
+                            style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; opacity: 50; mix-blend-mode: luminosity; pointer-events: none;"
+                        >
+                    </div>
+
+                    <!-- Short White Card -->
+                    <div class="bento-block white-card short" style="position: relative; overflow: hidden;">
+                        <img 
+                            src="assets/images/bento_2.jpg" 
+                            alt="Community FSL learners signing together" 
+                            style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; opacity: 50; mix-blend-mode: multiply; pointer-events: none;"
+                        >
+                    </div>
                 </div>
+
                 <div class="bento-col-right">
                     <div class="bento-stat-card">
                         <div class="stat-top">
@@ -186,7 +202,15 @@
                             <span class="dot d5">+42</span>
                         </div>
                     </div>
-                    <div class="bento-block maroon-berry medium"></div>
+
+                    <!-- Medium Berry Maroon Block -->
+                    <div class="bento-block maroon-berry medium" style="position: relative; overflow: hidden;">
+                        <img 
+                            src="assets/images/bento_3.jpg" 
+                            alt="Volunteer educator teaching Filipino Sign Language" 
+                            style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 65% 20%; opacity: 50; mix-blend-mode: luminosity; pointer-events: none;"
+                        >
+                    </div>
                 </div>
             </div>
 
